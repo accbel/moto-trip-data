@@ -1,0 +1,71 @@
+name: osm-pois
+
+on:
+  schedule:
+    - cron: "17 6 * * 1"   # weekly, Monday 06:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: osm-pois
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q osmium-tool
+          pip install -q osmium==4.3.2
+
+      - name: Download Brazil extract (Geofabrik)
+        run: |
+          curl -fsSL --retry 5 --retry-delay 30 -o brazil.osm.pbf \
+            https://download.geofabrik.de/south-america/brazil-latest.osm.pbf
+          ls -la brazil.osm.pbf
+          TS=$(osmium fileinfo -g header.option.osmosis_replication_timestamp brazil.osm.pbf || true)
+          echo "TS=${TS:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}" >> "$GITHUB_ENV"
+
+      - name: Keep only the tags we need
+        run: |
+          osmium tags-filter brazil.osm.pbf \
+            nwr/amenity=fuel,restaurant,cafe,fast_food,parking \
+            nwr/tourism=hotel,guest_house,motel,chalet,hostel,apartment,viewpoint,attraction,museum,artwork \
+            nwr/shop=motorcycle,motorcycle_repair,tyres \
+            nwr/barrier=toll_booth \
+            nwr/highway=toll_gantry \
+            -o pois.osm.pbf --overwrite
+          rm brazil.osm.pbf
+          ls -la pois.osm.pbf
+
+      - name: Build SQLite
+        run: python build_osm_pois.py pois.osm.pbf osm_pois.sqlite --extract-timestamp "$TS" --summary summary.md
+
+      - name: Package
+        run: |
+          gzip -9 -k osm_pois.sqlite
+          sha256sum osm_pois.sqlite.gz | cut -d' ' -f1 > osm_pois.sqlite.gz.sha256
+          ls -la osm_pois.sqlite*
+
+      - name: Publish release and keep the last 4
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="osm-$(date -u -d "$TS" +%Y-%m-%d)"
+          gh release delete "$TAG" --yes --cleanup-tag 2>/dev/null || true
+          gh release create "$TAG" osm_pois.sqlite.gz osm_pois.sqlite.gz.sha256 \
+            --title "$TAG" --notes-file summary.md --latest
+          gh release list --limit 100 --json tagName,createdAt \
+            -q 'sort_by(.createdAt) | reverse | .[4:] | .[].tagName' \
+            | xargs -r -n1 gh release delete --yes --cleanup-tag
