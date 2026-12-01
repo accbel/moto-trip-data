@@ -1,0 +1,7 @@
+*.pbf
+*.sqlite
+*.sqlite.gz
+*.sha256
+*.tmp
+summary.md
+__pycache__/
