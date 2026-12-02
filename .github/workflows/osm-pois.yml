@@ -31,7 +31,7 @@ jobs:
 
       - name: Download Brazil extract (Geofabrik)
         run: |
-          curl -fsSL --retry 5 --retry-delay 30 -o brazil.osm.pbf \
+          curl -fsSL --retry 8 --retry-delay 60 --retry-all-errors -o brazil.osm.pbf \
             https://download.geofabrik.de/south-america/brazil-latest.osm.pbf
           ls -la brazil.osm.pbf
           TS=$(osmium fileinfo -g header.option.osmosis_replication_timestamp brazil.osm.pbf || true)
