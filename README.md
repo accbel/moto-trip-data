@@ -12,6 +12,7 @@ Each [release](../../releases) has:
 
 - `osm_pois.sqlite.gz`: the database (gzip)
 - `osm_pois.sqlite.gz.sha256`: its SHA-256
+- `osm_roads.sqlite.gz` and `osm_roads.sqlite.gz.sha256`: roads that are not known to be paved (see below)
 
 The latest one is always at `releases/latest`. The four most recent releases are kept.
 
@@ -48,10 +49,25 @@ where r.min_lat >= -25.6 and r.max_lat <= -25.3 and r.min_lon >= -49.4 and r.max
   and p.cat = 'fuel';
 ```
 
+## Road surface (`osm_roads.sqlite`)
+
+Roads that are not known to be paved, with their geometry, to find dirt stretches along a route.
+
+| table | what |
+|---|---|
+| `roads` | one row per way: `way` (OSM id), `cls` (`highway` value), `status`, `surface`, `ref`, `name`, `geom` |
+| `roads_rtree` | R*Tree spatial index, `rowid = roads.id` |
+| `meta` | `extract_timestamp`, `built_at`, `counts`, `classes_unknown`, `license`, `schema_version` |
+
+- `status = unpaved`: the `surface` tag is an unpaved one (main roads, `unclassified` and `residential`).
+- `status = unknown`: no `surface` tag, or an unclear value (main roads and `unclassified` only). It is **not** paved.
+- No row: tagged as paved, or a class this file does not cover (`service`, `track`, residential streets without the tag).
+- `geom`: zigzag varints of the deltas of latitude and longitude times 1e5 (`decode()` in `build_osm_roads.py`).
+
 ## Build
 
 `.github/workflows/osm-pois.yml` runs weekly: it downloads the Brazil extract, keeps only the tags above with
-`osmium tags-filter` and runs `build_osm_pois.py` (requires [pyosmium](https://pypi.org/project/osmium/)).
+`osmium tags-filter` and runs `build_osm_pois.py` and `build_osm_roads.py` (require [pyosmium](https://pypi.org/project/osmium/)).
 
 ## License
 
