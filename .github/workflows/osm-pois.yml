@@ -46,17 +46,27 @@ jobs:
             nwr/barrier=toll_booth \
             nwr/highway=toll_gantry \
             -o pois.osm.pbf --overwrite
+          osmium tags-filter brazil.osm.pbf \
+            w/highway=motorway,motorway_link,trunk,trunk_link,primary,primary_link,secondary,secondary_link,tertiary,tertiary_link,unclassified,road,residential \
+            -o roads.osm.pbf --overwrite
           rm brazil.osm.pbf
-          ls -la pois.osm.pbf
+          ls -la pois.osm.pbf roads.osm.pbf
 
       - name: Build SQLite
         run: python build_osm_pois.py pois.osm.pbf osm_pois.sqlite --extract-timestamp "$TS" --summary summary.md
 
+      - name: Build road surface SQLite
+        continue-on-error: true   # the POI release goes out even if this one fails
+        run: python build_osm_roads.py roads.osm.pbf osm_roads.sqlite --extract-timestamp "$TS" --summary summary.md
+
       - name: Package
         run: |
-          gzip -9 -k osm_pois.sqlite
-          sha256sum osm_pois.sqlite.gz | cut -d' ' -f1 > osm_pois.sqlite.gz.sha256
-          ls -la osm_pois.sqlite*
+          for f in osm_pois osm_roads; do
+            [ -f "$f.sqlite" ] || continue
+            gzip -9 -k "$f.sqlite"
+            sha256sum "$f.sqlite.gz" | cut -d' ' -f1 > "$f.sqlite.gz.sha256"
+          done
+          ls -la osm_*.sqlite*
 
       - name: Publish release and keep the last 4
         env:
@@ -64,7 +74,7 @@ jobs:
         run: |
           TAG="osm-$(date -u -d "$TS" +%Y-%m-%d)"
           gh release delete "$TAG" --yes --cleanup-tag 2>/dev/null || true
-          gh release create "$TAG" osm_pois.sqlite.gz osm_pois.sqlite.gz.sha256 \
+          gh release create "$TAG" osm_*.sqlite.gz osm_*.sqlite.gz.sha256 \
             --title "$TAG" --notes-file summary.md --latest
           gh release list --limit 100 --json tagName,createdAt \
             -q 'sort_by(.createdAt) | reverse | .[4:] | .[].tagName' \
